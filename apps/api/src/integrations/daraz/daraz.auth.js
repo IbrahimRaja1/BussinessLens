@@ -80,3 +80,25 @@ export async function fetchAllDarazOrders(accessToken, { days = 180, maxOrders =
   }
   return { data: { orders: all } };
 }
+
+/**
+ * Fetches line items for up to 50 orders per request via Daraz /orders/items/get.
+ * Returns a flat array of { order_id, order_items: [...] } entries.
+ */
+export async function fetchDarazOrdersItems(accessToken, orderIds = []) {
+  const cleanIds = [...new Set(orderIds.map((id) => String(id).trim()).filter(Boolean))];
+  if (cleanIds.length === 0) return [];
+  const results = [];
+  const chunkSize = 50;
+  for (let i = 0; i < cleanIds.length; i += chunkSize) {
+    const chunk = cleanIds.slice(i, i + chunkSize);
+    const res = await callDarazApi({
+      apiPath: '/orders/items/get',
+      accessToken,
+      params: { order_ids: `[${chunk.join(',')}]` },
+    });
+    const data = res?.data || [];
+    if (Array.isArray(data)) results.push(...data);
+  }
+  return results;
+}

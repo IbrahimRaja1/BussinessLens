@@ -19,6 +19,7 @@ import {
   exchangeDarazAuthCode,
   fetchAllDarazOrders,
   fetchAllDarazProducts,
+  fetchDarazOrdersItems,
   fetchDarazSellerInfo,
   refreshDarazAccessToken,
 } from '../../integrations/daraz/daraz.auth.js';
@@ -154,17 +155,98 @@ export async function syncStoreData(store) {
   });
 
   const statusSummary = {};
+  const orderStatusById = new Map();
   for (const ord of orders) {
     statusSummary[ord.status] = (statusSummary[ord.status] || 0) + 1;
+    orderStatusById.set(ord.darazOrderId, ord.status);
   }
   const summaryText = Object.entries(statusSummary)
     .map(([k, v]) => `${k}: ${v}`)
     .join(', ');
 
+  // Fetch order line items so we can compute REAL unitsSold & revenue per SKU
+  // and populate primaryProductTitle / primarySku on orders!
+  const skuStats = new Map();
+  const productIdStats = new Map();
+  const orderMetaMap = new Map();
+  let itemsLoaded = false;
+
+  if (orders.length > 0) {
+    try {
+      const orderItemsBundles = await fetchDarazOrdersItems(
+        accessToken,
+        orders.map((o) => o.darazOrderId),
+      );
+      itemsLoaded = true;
+      for (const bundle of orderItemsBundles) {
+        const oid = String(bundle.order_id || '');
+        const items = Array.isArray(bundle.order_items) ? bundle.order_items : [];
+        if (items.length > 0) {
+          const first = items[0];
+          orderMetaMap.set(oid, {
+            primarySku: first.sku || first.seller_sku || null,
+            primaryProductTitle: first.name || null,
+          });
+        }
+
+        const orderStatus = orderStatusById.get(oid) || '';
+        for (const item of items) {
+          const itemStatus = String(item.status || orderStatus).toLowerCase();
+          if (itemStatus.includes('cancel') || itemStatus.includes('return') || itemStatus === 'failed') {
+            continue;
+          }
+          const price = Number(item.paid_price ?? item.item_price ?? 0);
+          const validPrice = Number.isFinite(price) ? price : 0;
+          const skuKey = String(item.sku || item.seller_sku || '').trim().toLowerCase();
+          if (skuKey) {
+            const cur = skuStats.get(skuKey) || { units: 0, revenue: 0 };
+            cur.units += 1;
+            cur.revenue += validPrice;
+            skuStats.set(skuKey, cur);
+          }
+          const pidKey = String(item.product_id || '').trim();
+          if (pidKey) {
+            const cur = productIdStats.get(pidKey) || { units: 0, revenue: 0 };
+            cur.units += 1;
+            cur.revenue += validPrice;
+            productIdStats.set(pidKey, cur);
+          }
+        }
+      }
+    } catch {
+      // Keep sync successful even if /orders/items/get permission is unavailable
+      itemsLoaded = false;
+    }
+  }
+
+  // Preserve manually entered costPrice across re-syncs
+  const existingProducts = await db.find(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id });
+  const existingCostBySku = new Map();
+  for (const ep of existingProducts) {
+    if (ep.costPrice !== null && ep.costPrice !== undefined) {
+      existingCostBySku.set(ep.sku, ep.costPrice);
+    }
+  }
+
   for (const prod of products) {
+    if (existingCostBySku.has(prod.sku)) {
+      prod.costPrice = existingCostBySku.get(prod.sku);
+    }
+    if (itemsLoaded) {
+      const bySku = skuStats.get(String(prod.sku || '').trim().toLowerCase());
+      const byPid = productIdStats.get(String(prod.darazItemId || '').trim());
+      const stats = bySku || byPid || { units: 0, revenue: 0 };
+      prod.unitsSold = stats.units;
+      prod.revenue = Math.round(stats.revenue * 100) / 100;
+    }
     await db.upsertOne(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id, sku: prod.sku }, prod);
   }
   for (const ord of orders) {
+    const meta = orderMetaMap.get(ord.darazOrderId);
+    if (meta) {
+      ord.primarySku = meta.primarySku || ord.primarySku;
+      ord.primaryProductTitle = meta.primaryProductTitle || ord.primaryProductTitle;
+    }
     await db.upsertOne(
       COLLECTIONS.STORE_ORDERS,
       { storeId: store._id, darazOrderId: ord.darazOrderId },

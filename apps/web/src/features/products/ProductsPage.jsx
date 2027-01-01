@@ -1,5 +1,5 @@
 import React from 'react';
-import { Package, Search, CheckCircle2 } from 'lucide-react';
+import { Package, Search, CheckCircle2, Pencil, Check, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { formatPkr, formatNum } from '../../lib/format.js';
 import { Badge, Card, EmptyState, KpiCard, Spinner } from '../../components/ui/index.jsx';
@@ -10,6 +10,9 @@ export function ProductsPage() {
   const [stockFilter, setStockFilter] = React.useState('all');
   const [data, setData] = React.useState(null);
   const [loading, setLoading] = React.useState(true);
+  const [editingId, setEditingId] = React.useState(null);
+  const [costDraft, setCostDraft] = React.useState('');
+  const [savingCost, setSavingCost] = React.useState(false);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -30,6 +33,24 @@ export function ProductsPage() {
     return () => clearTimeout(t);
   }, [load]);
 
+  const startEditCost = (p) => {
+    setEditingId(p._id);
+    setCostDraft(p.costPrice !== null && p.costPrice !== undefined ? String(p.costPrice) : '');
+  };
+
+  const saveCost = async (productId) => {
+    setSavingCost(true);
+    try {
+      const parsed = costDraft.trim() === '' ? null : Number(costDraft);
+      if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) return;
+      await api.patch(`/analytics/products/${productId}/cost`, { costPrice: parsed });
+      setEditingId(null);
+      await load();
+    } finally {
+      setSavingCost(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -37,7 +58,9 @@ export function ProductsPage() {
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Product & Inventory Analytics</h1>
           <Badge variant="actual"><CheckCircle2 className="w-3 h-3" />Actual Catalog</Badge>
         </div>
-        <p className="mt-1 text-sm text-slate-500">Monitor SKU performance, best sellers, and stock availability from your Daraz store.</p>
+        <p className="mt-1 text-sm text-slate-500">
+          Units sold & revenue are aggregated from your synced Daraz order items. Click the edit icon in Cost to add your unit cost.
+        </p>
       </div>
 
       {data && (
@@ -77,41 +100,101 @@ export function ProductsPage() {
               <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="px-5 py-3 text-left font-medium">Product</th>
-                  <th className="px-5 py-3 text-left font-medium">Category</th>
-                  <th className="px-5 py-3 text-right font-medium">Price</th>
-                  <th className="px-5 py-3 text-right font-medium">Cost</th>
-                  <th className="px-5 py-3 text-right font-medium">Units Sold</th>
-                  <th className="px-5 py-3 text-right font-medium">Revenue</th>
-                  <th className="px-5 py-3 text-right font-medium">Stock</th>
+                  <th className="px-5 py-3 text-left font-medium whitespace-nowrap">Category</th>
+                  <th className="px-5 py-3 text-right font-medium whitespace-nowrap">Price</th>
+                  <th className="px-5 py-3 text-right font-medium whitespace-nowrap">Cost</th>
+                  <th className="px-5 py-3 text-right font-medium whitespace-nowrap">Units Sold</th>
+                  <th className="px-5 py-3 text-right font-medium whitespace-nowrap">Revenue</th>
+                  <th className="px-5 py-3 text-right font-medium whitespace-nowrap">Stock</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {data.products.map((p) => (
-                  <tr key={p._id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3.5 max-w-sm">
-                      <p className="font-medium text-slate-900 truncate">{p.title}</p>
-                      <p className="font-mono text-[11px] text-slate-400">SKU: {p.sku} · ID: {p.darazItemId}</p>
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-600">{p.category || '—'}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">{formatPkr(p.price)}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">
-                      {p.costPrice === null ? <span className="text-xs italic text-slate-400">Unavailable</span> : formatPkr(p.costPrice)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">{formatNum(p.unitsSold)}</td>
-                    <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-emerald-700">{formatPkr(p.revenue)}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">
-                      {p.stockQuantity === null ? (
-                        <Badge variant="neutral">Unavailable</Badge>
-                      ) : p.stockQuantity === 0 ? (
-                        <Badge variant="danger">Out (0)</Badge>
-                      ) : p.stockQuantity <= 15 ? (
-                        <Badge variant="estimate">{p.stockQuantity} Low</Badge>
-                      ) : (
-                        <Badge variant="actual">{formatNum(p.stockQuantity)}</Badge>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {data.products.map((p) => {
+                  const isEditing = editingId === p._id;
+                  const unitMargin =
+                    typeof p.price === 'number' && typeof p.costPrice === 'number'
+                      ? Math.round((p.price - p.costPrice) * 100) / 100
+                      : null;
+                  return (
+                    <tr key={p._id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3.5 max-w-xs">
+                        <p dir="auto" className="font-medium text-slate-900 line-clamp-1">{p.title}</p>
+                        <p className="font-mono text-[11px] text-slate-400">SKU: {p.sku} · ID: {p.darazItemId}</p>
+                      </td>
+                      <td className="px-5 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">{formatPkr(p.price)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">
+                        {isEditing ? (
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            <input
+                              type="number"
+                              min="0"
+                              value={costDraft}
+                              onChange={(e) => setCostDraft(e.target.value)}
+                              placeholder="Rs."
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') saveCost(p._id);
+                                if (e.key === 'Escape') setEditingId(null);
+                              }}
+                              className="w-20 px-2 py-1 text-xs border border-slate-300 rounded text-right"
+                            />
+                            <button
+                              disabled={savingCost}
+                              onClick={() => saveCost(p._id)}
+                              className="p-1 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                              title="Save cost"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => setEditingId(null)}
+                              className="p-1 rounded bg-slate-200 text-slate-600 hover:bg-slate-300"
+                              title="Cancel"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex flex-col items-end">
+                            <div className="inline-flex items-center gap-1.5">
+                              {p.costPrice === null ? (
+                                <span className="text-xs italic text-slate-400">Set cost</span>
+                              ) : (
+                                <span>{formatPkr(p.costPrice)}</span>
+                              )}
+                              <button
+                                onClick={() => startEditCost(p)}
+                                className="p-1 rounded text-slate-400 hover:text-brand-600 hover:bg-slate-100"
+                                title="Edit unit cost"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            </div>
+                            {unitMargin !== null && (
+                              <span className={`text-[10px] ${unitMargin >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                Gross margin: {formatPkr(unitMargin)}/u
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">{formatNum(p.unitsSold)}</td>
+                      <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-emerald-700 whitespace-nowrap">{formatPkr(p.revenue)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">
+                        {p.stockQuantity === null ? (
+                          <Badge variant="neutral" className="whitespace-nowrap">Unavailable</Badge>
+                        ) : p.stockQuantity === 0 ? (
+                          <Badge variant="danger" className="whitespace-nowrap">Out (0)</Badge>
+                        ) : p.stockQuantity <= 15 ? (
+                          <Badge variant="estimate" className="whitespace-nowrap">{p.stockQuantity} Low</Badge>
+                        ) : (
+                          <Badge variant="actual" className="whitespace-nowrap">{formatNum(p.stockQuantity)}</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

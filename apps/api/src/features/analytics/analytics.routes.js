@@ -1,7 +1,10 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { getDb, COLLECTIONS } from '../../db/index.js';
+import { notFound } from '../../core/errors.js';
 import { asyncHandler } from '../../core/middleware/asyncHandler.js';
 import { requireAuth } from '../../core/middleware/auth.js';
+import { validate } from '../../core/middleware/validate.js';
 
 function dayKey(iso) {
   return String(iso).slice(0, 10);
@@ -259,5 +262,26 @@ analyticsRouter.get(
         products,
       },
     });
+  }),
+);
+
+const updateCostSchema = z.object({
+  costPrice: z.union([z.number().min(0).max(10_000_000), z.null()]),
+});
+
+analyticsRouter.patch(
+  '/products/:productId/cost',
+  requireAuth,
+  validate(updateCostSchema),
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const product = await db.findById(COLLECTIONS.STORE_PRODUCTS, req.params.productId);
+    if (!product || product.userId !== req.user.id) {
+      throw notFound('Store product not found.');
+    }
+    const updated = await db.updateById(COLLECTIONS.STORE_PRODUCTS, product._id, {
+      costPrice: req.body.costPrice === null ? null : Math.round(req.body.costPrice * 100) / 100,
+    });
+    res.json({ success: true, data: { product: updated } });
   }),
 );

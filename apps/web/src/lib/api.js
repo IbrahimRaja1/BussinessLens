@@ -43,5 +43,6 @@ export async function apiRequest(path, { method = 'GET', body, token = getToken(
 export const api = {
   get: (path) => apiRequest(path),
   post: (path, body) => apiRequest(path, { method: 'POST', body }),
+  patch: (path, body) => apiRequest(path, { method: 'PATCH', body }),
   del: (path) => apiRequest(path, { method: 'DELETE' }),
 };
