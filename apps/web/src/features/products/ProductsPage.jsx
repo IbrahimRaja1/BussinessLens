@@ -91,7 +91,10 @@ export function ProductsPage() {
                   <tr key={p._id} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3.5 max-w-xs">
                       <p dir="auto" className="font-medium text-slate-900 line-clamp-1">{p.title}</p>
-                      <p className="font-mono text-[11px] text-slate-400">SKU: {p.sku} · ID: {p.darazItemId}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {p.variantName && <Badge variant="info" className="text-[10px] py-0">{p.variantName}</Badge>}
+                        <span className="font-mono text-[11px] text-slate-400">SKU: {p.sku} · ID: {p.darazItemId}</span>
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 text-slate-600 whitespace-nowrap">{p.category || '—'}</td>
                     <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">{formatPkr(p.price)}</td>

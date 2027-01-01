@@ -91,6 +91,27 @@ function pickEnglishProductTitle(item, attrs = {}, primarySku = {}) {
   return generalCandidates[0]?.trim() || 'Untitled Daraz Product';
 }
 
+function extractVariantName(skuObj = {}, totalSkus = 1) {
+  const parts = [];
+  if (skuObj.saleProp && typeof skuObj.saleProp === 'object') {
+    for (const val of Object.values(skuObj.saleProp)) {
+      if (val !== null && val !== undefined && String(val).trim()) {
+        parts.push(String(val).trim());
+      }
+    }
+  }
+  for (const key of ['color_family', 'size', 'Variation', 'variation', 'flavor', 'volume', 'material']) {
+    const val = skuObj[key];
+    if (val !== null && val !== undefined && String(val).trim()) {
+      const s = String(val).trim();
+      if (!parts.includes(s)) parts.push(s);
+    }
+  }
+  if (parts.length > 0) return parts.join(' / ');
+  if (totalSkus > 1 && skuObj.SellerSku) return String(skuObj.SellerSku);
+  return null;
+}
+
 export function mapDarazProducts(payload, { storeId, userId, source = DATA_SOURCES.DARAZ_OPEN_API }) {
   const products = payload?.data?.products || [];
   const rows = [];
@@ -98,23 +119,37 @@ export function mapDarazProducts(payload, { storeId, userId, source = DATA_SOURC
   for (const item of products) {
     const attrs = item.attributes || {};
     const skus = Array.isArray(item.skus) && item.skus.length > 0 ? item.skus : [{}];
-    const primarySku = skus[0];
-    rows.push({
-      storeId,
-      userId,
-      darazItemId: String(item.item_id ?? primarySku.SkuId ?? ''),
-      sku: String(primarySku.SellerSku || item.item_id || 'UNKNOWN-SKU'),
-      title: pickEnglishProductTitle(item, attrs, primarySku),
-      category: attrs.brand || item.primary_category || null,
-      price: toNullableNumber(primarySku.special_price ?? primarySku.price),
-      costPrice: null,
-      stockQuantity: toNullableNumber(primarySku.quantity ?? primarySku.Available),
-      unitsSold: toNullableNumber(primarySku.sold_count ?? item.sold_count),
-      revenue: null,
-      status: String(item.status || 'active').toLowerCase(),
-      source,
-      imageUrl: Array.isArray(item.images) && item.images[0] ? item.images[0] : null,
-    });
+    const baseTitle = pickEnglishProductTitle(item, attrs, skus[0]);
+    const category = attrs.brand || item.primary_category || null;
+    const itemImage = Array.isArray(item.images) && item.images[0] ? item.images[0] : null;
+
+    for (let i = 0; i < skus.length; i++) {
+      const skuObj = skus[i] || {};
+      const skuCode = String(
+        skuObj.SellerSku || skuObj.ShopSku || skuObj.SkuId || `${item.item_id}-V${i + 1}`,
+      );
+      const skuImage =
+        Array.isArray(skuObj.Images) && skuObj.Images[0] ? skuObj.Images[0] : itemImage;
+      const variantName = extractVariantName(skuObj, skus.length);
+
+      rows.push({
+        storeId,
+        userId,
+        darazItemId: String(item.item_id ?? skuObj.SkuId ?? ''),
+        sku: skuCode,
+        variantName,
+        title: baseTitle,
+        category,
+        price: toNullableNumber(skuObj.special_price ?? skuObj.price),
+        costPrice: null,
+        stockQuantity: toNullableNumber(skuObj.quantity ?? skuObj.Available),
+        unitsSold: toNullableNumber(skuObj.sold_count ?? item.sold_count),
+        revenue: null,
+        status: String(skuObj.Status || item.status || 'active').toLowerCase(),
+        source,
+        imageUrl: skuImage,
+      });
+    }
   }
   return rows;
 }

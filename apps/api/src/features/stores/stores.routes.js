@@ -228,13 +228,23 @@ export async function syncStoreData(store) {
     }
   }
 
+  // Count how many SKU variants each darazItemId has so we never double-count productIdStats on multi-variant items
+  const variantCountByItemId = new Map();
+  for (const p of products) {
+    const pid = String(p.darazItemId || '').trim();
+    variantCountByItemId.set(pid, (variantCountByItemId.get(pid) || 0) + 1);
+  }
+
   for (const prod of products) {
     if (existingCostBySku.has(prod.sku)) {
       prod.costPrice = existingCostBySku.get(prod.sku);
     }
     if (itemsLoaded) {
-      const bySku = skuStats.get(String(prod.sku || '').trim().toLowerCase());
-      const byPid = productIdStats.get(String(prod.darazItemId || '').trim());
+      const skuKey = String(prod.sku || '').trim().toLowerCase();
+      const pidKey = String(prod.darazItemId || '').trim();
+      const bySku = skuStats.get(skuKey);
+      const isSingleVariant = (variantCountByItemId.get(pidKey) || 1) === 1;
+      const byPid = isSingleVariant ? productIdStats.get(pidKey) : null;
       const stats = bySku || byPid || { units: 0, revenue: 0 };
       prod.unitsSold = stats.units;
       prod.revenue = Math.round(stats.revenue * 100) / 100;
