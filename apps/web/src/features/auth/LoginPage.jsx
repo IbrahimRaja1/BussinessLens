@@ -26,12 +26,6 @@ export function LoginPage() {
     }
   };
 
-  const fillDemo = () => {
-    setEmail('seller@businesslens.pk');
-    setPassword('Password123!');
-    setError('');
-  };
-
   return (
     <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50">
       <div className="hidden lg:flex flex-col justify-between bg-navy-900 text-white p-12">
@@ -94,13 +88,6 @@ export function LoginPage() {
             </div>
             <Button type="submit" disabled={submitting} className="w-full py-2.5">{submitting ? 'Signing in...' : 'Sign in'}</Button>
           </form>
-          <div className="mt-5 p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              <p className="font-semibold text-slate-800">Try Demo Seller Account</p>
-              <p className="text-slate-500">seller@businesslens.pk</p>
-            </div>
-            <Button variant="secondary" size="sm" onClick={fillDemo}>Fill Demo</Button>
-          </div>
           <p className="mt-6 text-center text-sm text-slate-500">
             New to BusinessLens? <Link to="/register" className="font-semibold text-brand-600 hover:underline">Create an account</Link>
           </p>

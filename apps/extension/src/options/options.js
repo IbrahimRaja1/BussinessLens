@@ -34,11 +34,6 @@ document.getElementById('checkBtn').addEventListener('click', async () => {
   if (res?.ok) setStatus(connStatus, `Connected! API v${res.data.version} · DB: ${res.data.databaseMode}`);
   else setStatus(connStatus, `Connection failed: ${res?.error || 'Unreachable'}`, false);
 });
-document.getElementById('fillDemoBtn').addEventListener('click', () => {
-  document.getElementById('email').value = 'seller@businesslens.pk';
-  document.getElementById('password').value = 'Password123!';
-  setStatus(authStatus, 'Demo credentials filled. Click Sign In.');
-});
 document.getElementById('loginBtn').addEventListener('click', async () => {
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
