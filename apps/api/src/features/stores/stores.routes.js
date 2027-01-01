@@ -166,10 +166,20 @@ export async function syncStoreData(store) {
 
   // Fetch order line items so we can compute REAL unitsSold & revenue per SKU
   // and populate primaryProductTitle / primarySku on orders!
-  const skuStats = new Map();
+  const keyStats = new Map();
   const productIdStats = new Map();
   const orderMetaMap = new Map();
   let itemsLoaded = false;
+  let totalOrderItemsRead = 0;
+
+  const addStat = (map, rawKey, price) => {
+    const key = String(rawKey || '').trim().toLowerCase();
+    if (!key) return;
+    const cur = map.get(key) || { units: 0, revenue: 0 };
+    cur.units += 1;
+    cur.revenue += price;
+    map.set(key, cur);
+  };
 
   if (orders.length > 0) {
     try {
@@ -177,14 +187,15 @@ export async function syncStoreData(store) {
         accessToken,
         orders.map((o) => o.darazOrderId),
       );
-      itemsLoaded = true;
+      itemsLoaded = orderItemsBundles.length > 0;
       for (const bundle of orderItemsBundles) {
         const oid = String(bundle.order_id || '');
         const items = Array.isArray(bundle.order_items) ? bundle.order_items : [];
+        totalOrderItemsRead += items.length;
         if (items.length > 0) {
           const first = items[0];
           orderMetaMap.set(oid, {
-            primarySku: first.sku || first.seller_sku || null,
+            primarySku: first.sku || first.seller_sku || first.shop_sku || null,
             primaryProductTitle: first.name || null,
           });
         }
@@ -197,24 +208,21 @@ export async function syncStoreData(store) {
           }
           const price = Number(item.paid_price ?? item.item_price ?? 0);
           const validPrice = Number.isFinite(price) ? price : 0;
-          const skuKey = String(item.sku || item.seller_sku || '').trim().toLowerCase();
-          if (skuKey) {
-            const cur = skuStats.get(skuKey) || { units: 0, revenue: 0 };
-            cur.units += 1;
-            cur.revenue += validPrice;
-            skuStats.set(skuKey, cur);
+
+          // Index by every possible Daraz SKU identifier so multi-variant items always match
+          const seenKeys = new Set();
+          for (const candidate of [item.sku, item.seller_sku, item.shop_sku, item.sku_id]) {
+            const k = String(candidate || '').trim().toLowerCase();
+            if (k && !seenKeys.has(k)) {
+              seenKeys.add(k);
+              addStat(keyStats, k, validPrice);
+            }
           }
           const pidKey = String(item.product_id || '').trim();
-          if (pidKey) {
-            const cur = productIdStats.get(pidKey) || { units: 0, revenue: 0 };
-            cur.units += 1;
-            cur.revenue += validPrice;
-            productIdStats.set(pidKey, cur);
-          }
+          if (pidKey) addStat(productIdStats, pidKey, validPrice);
         }
       }
     } catch {
-      // Keep sync successful even if /orders/items/get permission is unavailable
       itemsLoaded = false;
     }
   }
@@ -228,7 +236,6 @@ export async function syncStoreData(store) {
     }
   }
 
-  // Count how many SKU variants each darazItemId has so we never double-count productIdStats on multi-variant items
   const variantCountByItemId = new Map();
   for (const p of products) {
     const pid = String(p.darazItemId || '').trim();
@@ -240,12 +247,24 @@ export async function syncStoreData(store) {
       prod.costPrice = existingCostBySku.get(prod.sku);
     }
     if (itemsLoaded) {
-      const skuKey = String(prod.sku || '').trim().toLowerCase();
-      const pidKey = String(prod.darazItemId || '').trim();
-      const bySku = skuStats.get(skuKey);
-      const isSingleVariant = (variantCountByItemId.get(pidKey) || 1) === 1;
-      const byPid = isSingleVariant ? productIdStats.get(pidKey) : null;
-      const stats = bySku || byPid || { units: 0, revenue: 0 };
+      const candidates = [prod.sku, prod.shopSku, prod.skuId]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean);
+      let matched = null;
+      for (const k of candidates) {
+        if (keyStats.has(k)) {
+          matched = keyStats.get(k);
+          break;
+        }
+      }
+      if (!matched) {
+        const pidKey = String(prod.darazItemId || '').trim();
+        const isSingleVariant = (variantCountByItemId.get(pidKey) || 1) === 1;
+        if (isSingleVariant && productIdStats.has(pidKey)) {
+          matched = productIdStats.get(pidKey);
+        }
+      }
+      const stats = matched || { units: 0, revenue: 0 };
       prod.unitsSold = stats.units;
       prod.revenue = Math.round(stats.revenue * 100) / 100;
     }
@@ -254,7 +273,9 @@ export async function syncStoreData(store) {
   // Prefer English product titles mapped from store catalog when populating order items
   const englishTitleBySku = new Map();
   for (const p of products) {
-    englishTitleBySku.set(String(p.sku || '').trim().toLowerCase(), p.title);
+    for (const k of [p.sku, p.shopSku, p.skuId]) {
+      if (k) englishTitleBySku.set(String(k).trim().toLowerCase(), p.title);
+    }
   }
 
   for (const ord of orders) {
@@ -281,7 +302,7 @@ export async function syncStoreData(store) {
     userId: store.userId,
     source: DATA_SOURCES.DARAZ_OPEN_API,
     status: SYNC_STATUS.SUCCESS,
-    message: `Synced ${products.length} products and ${orders.length} orders (last 180d${summaryText ? ` — ${summaryText}` : ''}) via Daraz Open API.`,
+    message: `Synced ${products.length} SKU variants, ${orders.length} orders, and ${totalOrderItemsRead} order items (last 180d${summaryText ? ` — ${summaryText}` : ''}).`,
     metadata: { storeId: store._id, products: products.length, orders: orders.length },
   });
   return { store: updated, productsSynced: products.length, ordersSynced: orders.length };

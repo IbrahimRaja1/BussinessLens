@@ -82,23 +82,72 @@ export async function fetchAllDarazOrders(accessToken, { days = 180, maxOrders =
 }
 
 /**
- * Fetches line items for up to 50 orders per request via Daraz /orders/items/get.
- * Returns a flat array of { order_id, order_items: [...] } entries.
+ * Fetches line items for orders via Daraz /orders/items/get (batch up to 50)
+ * and safely handles BOTH response shapes (data: [...] and data: { order_items: [...] }).
+ * Falls back to single-order /order/items/get if the batch endpoint errors or returns empty.
  */
 export async function fetchDarazOrdersItems(accessToken, orderIds = []) {
   const cleanIds = [...new Set(orderIds.map((id) => String(id).trim()).filter(Boolean))];
   if (cleanIds.length === 0) return [];
+
+  const normalizeBundles = (rawData) => {
+    if (!rawData) return [];
+    // Shape A: [{ order_id, order_items: [...] }, ...]
+    if (Array.isArray(rawData)) return rawData;
+    // Shape B: { order_items: [{ order_id, ... }, ...] }
+    if (Array.isArray(rawData.order_items)) {
+      const grouped = new Map();
+      for (const item of rawData.order_items) {
+        const oid = String(item.order_id || '');
+        if (!grouped.has(oid)) grouped.set(oid, []);
+        grouped.get(oid).push(item);
+      }
+      return [...grouped.entries()].map(([order_id, order_items]) => ({ order_id, order_items }));
+    }
+    return [];
+  };
+
   const results = [];
+  let batchFailed = false;
   const chunkSize = 50;
   for (let i = 0; i < cleanIds.length; i += chunkSize) {
     const chunk = cleanIds.slice(i, i + chunkSize);
-    const res = await callDarazApi({
-      apiPath: '/orders/items/get',
-      accessToken,
-      params: { order_ids: `[${chunk.join(',')}]` },
-    });
-    const data = res?.data || [];
-    if (Array.isArray(data)) results.push(...data);
+    try {
+      const res = await callDarazApi({
+        apiPath: '/orders/items/get',
+        accessToken,
+        params: { order_ids: `[${chunk.join(',')}]` },
+      });
+      results.push(...normalizeBundles(res?.data));
+    } catch {
+      batchFailed = true;
+    }
   }
+
+  // Fallback to single-order /order/items/get if batch failed or returned empty
+  if (batchFailed || results.length === 0) {
+    const fallbackResults = [];
+    for (const oid of cleanIds.slice(0, 40)) {
+      try {
+        const res = await callDarazApi({
+          apiPath: '/order/items/get',
+          accessToken,
+          params: { order_id: oid },
+        });
+        const items = Array.isArray(res?.data)
+          ? res.data
+          : Array.isArray(res?.data?.order_items)
+            ? res.data.order_items
+            : [];
+        if (items.length > 0) {
+          fallbackResults.push({ order_id: oid, order_items: items });
+        }
+      } catch {
+        // continue to next order
+      }
+    }
+    if (fallbackResults.length > 0) return fallbackResults;
+  }
+
   return results;
 }

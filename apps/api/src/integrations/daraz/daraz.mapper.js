@@ -137,6 +137,8 @@ export function mapDarazProducts(payload, { storeId, userId, source = DATA_SOURC
         userId,
         darazItemId: String(item.item_id ?? skuObj.SkuId ?? ''),
         sku: skuCode,
+        shopSku: skuObj.ShopSku ? String(skuObj.ShopSku) : null,
+        skuId: skuObj.SkuId ? String(skuObj.SkuId) : null,
         variantName,
         title: baseTitle,
         category,

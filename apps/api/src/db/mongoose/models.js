@@ -51,6 +51,8 @@ function buildSchemas() {
       userId: { type: String, required: true, index: true },
       darazItemId: { type: String, required: true },
       sku: { type: String, required: true },
+      shopSku: { type: String, default: null },
+      skuId: { type: String, default: null },
       variantName: { type: String, default: null },
       title: { type: String, required: true },
       category: { type: String, default: null },
