@@ -82,6 +82,41 @@ test('full auth, sandbox store isolation, observation dedupe, and estimates flow
 
     const dashAfter = await req(srv.base, '/analytics/dashboard?range=30d', { token });
     assert.equal(dashAfter.json.data.kpis.totalSales, salesBeforeCompetitor);
+
+    // Forgot -> Reset -> Login with new password flow
+    const forgot = await req(srv.base, '/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'test@daraz.pk' },
+    });
+    assert.equal(forgot.status, 200);
+    assert.ok(forgot.json.data.devResetUrl);
+    const resetToken = new URL(forgot.json.data.devResetUrl).searchParams.get('token');
+    assert.ok(resetToken);
+
+    const reset = await req(srv.base, '/auth/reset-password', {
+      method: 'POST',
+      body: { token: resetToken, password: 'NewPassword456!' },
+    });
+    assert.equal(reset.status, 200);
+
+    // Old password rejected, new password works, token cannot be reused
+    const oldLogin = await req(srv.base, '/auth/login', {
+      method: 'POST',
+      body: { email: 'test@daraz.pk', password: 'Password123!' },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await req(srv.base, '/auth/login', {
+      method: 'POST',
+      body: { email: 'test@daraz.pk', password: 'NewPassword456!' },
+    });
+    assert.equal(newLogin.status, 200);
+
+    const reuse = await req(srv.base, '/auth/reset-password', {
+      method: 'POST',
+      body: { token: resetToken, password: 'AnotherPassword789!' },
+    });
+    assert.equal(reuse.status, 400);
   } finally {
     await srv.stop();
   }

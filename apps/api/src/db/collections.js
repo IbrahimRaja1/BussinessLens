@@ -11,4 +11,5 @@ export const COLLECTIONS = Object.freeze({
   SALES_ESTIMATES: 'salesEstimates',
   SYNC_LOGS: 'syncLogs',
   OAUTH_STATES: 'oauthStates',
+  PASSWORD_RESETS: 'passwordResets',
 });

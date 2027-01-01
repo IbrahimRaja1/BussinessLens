@@ -208,6 +208,18 @@ function buildSchemas() {
     { ...opts, collection: 'oauth_states' },
   );
 
+  const passwordResetSchema = new mongoose.Schema(
+    {
+      userId: { type: String, required: true, index: true },
+      tokenHash: { type: String, required: true, unique: true },
+      expiresAt: { type: String, required: true },
+      used: { type: Boolean, default: false },
+      createdAt: String,
+      updatedAt: String,
+    },
+    { ...opts, collection: 'password_resets' },
+  );
+
   return {
     [COLLECTIONS.USERS]: mongoose.models.User || mongoose.model('User', userSchema),
     [COLLECTIONS.STORES]: mongoose.models.Store || mongoose.model('Store', storeSchema),
@@ -230,6 +242,8 @@ function buildSchemas() {
     [COLLECTIONS.SYNC_LOGS]: mongoose.models.SyncLog || mongoose.model('SyncLog', syncLogSchema),
     [COLLECTIONS.OAUTH_STATES]:
       mongoose.models.OAuthState || mongoose.model('OAuthState', oauthStateSchema),
+    [COLLECTIONS.PASSWORD_RESETS]:
+      mongoose.models.PasswordReset || mongoose.model('PasswordReset', passwordResetSchema),
   };
 }
 

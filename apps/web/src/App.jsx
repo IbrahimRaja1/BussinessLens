@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './features/auth/AuthContext.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
 import { RegisterPage } from './features/auth/RegisterPage.jsx';
+import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage.jsx';
+import { ResetPasswordPage } from './features/auth/ResetPasswordPage.jsx';
 import { AppLayout } from './layouts/AppLayout.jsx';
 import { DashboardPage } from './features/dashboard/DashboardPage.jsx';
 import { OrdersPage } from './features/orders/OrdersPage.jsx';
@@ -34,6 +36,8 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
             <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
+            <Route path="/forgot-password" element={<PublicOnlyRoute><ForgotPasswordPage /></PublicOnlyRoute>} />
+            <Route path="/reset-password" element={<PublicOnlyRoute><ResetPasswordPage /></PublicOnlyRoute>} />
             <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
               <Route index element={<DashboardPage />} />
               <Route path="orders" element={<OrdersPage />} />

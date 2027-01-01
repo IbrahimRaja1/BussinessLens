@@ -24,6 +24,8 @@ const envSchema = z.object({
   DARAZ_APP_SECRET: z.string().optional().default(''),
   DARAZ_REDIRECT_URI: z.string().default('http://localhost:5000/api/v1/stores/daraz/callback'),
   DARAZ_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+  RESEND_API_KEY: z.string().optional().default(''),
+  EMAIL_FROM: z.string().optional().default('BusinessLens <onboarding@resend.dev>'),
   AUTO_SEED_DEMO: z
     .string()
     .optional()

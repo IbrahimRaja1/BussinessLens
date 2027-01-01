@@ -84,7 +84,12 @@ export function LoginPage() {
               <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@store.pk" className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-slate-700">Password</label>
+                <Link to="/forgot-password" className="text-xs font-medium text-brand-600 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
             </div>
             <Button type="submit" disabled={submitting} className="w-full py-2.5">{submitting ? 'Signing in...' : 'Sign in'}</Button>
