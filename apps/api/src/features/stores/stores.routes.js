@@ -241,11 +241,20 @@ export async function syncStoreData(store) {
     }
     await db.upsertOne(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id, sku: prod.sku }, prod);
   }
+  // Prefer English product titles mapped from store catalog when populating order items
+  const englishTitleBySku = new Map();
+  for (const p of products) {
+    englishTitleBySku.set(String(p.sku || '').trim().toLowerCase(), p.title);
+  }
+
   for (const ord of orders) {
     const meta = orderMetaMap.get(ord.darazOrderId);
     if (meta) {
       ord.primarySku = meta.primarySku || ord.primarySku;
-      ord.primaryProductTitle = meta.primaryProductTitle || ord.primaryProductTitle;
+      const mappedTitle = meta.primarySku
+        ? englishTitleBySku.get(String(meta.primarySku).trim().toLowerCase())
+        : null;
+      ord.primaryProductTitle = mappedTitle || meta.primaryProductTitle || ord.primaryProductTitle;
     }
     await db.upsertOne(
       COLLECTIONS.STORE_ORDERS,

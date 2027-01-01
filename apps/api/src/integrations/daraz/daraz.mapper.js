@@ -55,6 +55,42 @@ function pickPrimaryOrderStatus(statuses = [], fallbackStatus = null) {
   return candidates.sort((a, b) => (STATUS_PRIORITY[b] || 0) - (STATUS_PRIORITY[a] || 0))[0];
 }
 
+const URDU_SCRIPT_RE = /[\u0600-\u06FF]/;
+
+function titleFromDarazUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  const match = url.match(/\/products\/([^/?#]+?)(?:-i\d+(?:-s\d+)?)?\.html/i);
+  if (!match || !match[1]) return null;
+  const words = decodeURIComponent(match[1])
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!words || URDU_SCRIPT_RE.test(words)) return null;
+  return words.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
+function pickEnglishProductTitle(item, attrs = {}, primarySku = {}) {
+  const englishCandidates = [
+    attrs.name_en,
+    attrs.product_name_en,
+    attrs.title_en,
+    item.title_en,
+    primarySku.name_en,
+  ].filter((v) => typeof v === 'string' && v.trim() && !URDU_SCRIPT_RE.test(v));
+  if (englishCandidates.length > 0) return englishCandidates[0].trim();
+
+  const generalCandidates = [attrs.name, item.title].filter(
+    (v) => typeof v === 'string' && v.trim(),
+  );
+  const nonUrdu = generalCandidates.find((v) => !URDU_SCRIPT_RE.test(v));
+  if (nonUrdu) return nonUrdu.trim();
+
+  const fromUrl = titleFromDarazUrl(primarySku.Url || primarySku.url || item.url);
+  if (fromUrl) return fromUrl;
+
+  return generalCandidates[0]?.trim() || 'Untitled Daraz Product';
+}
+
 export function mapDarazProducts(payload, { storeId, userId, source = DATA_SOURCES.DARAZ_OPEN_API }) {
   const products = payload?.data?.products || [];
   const rows = [];
@@ -68,7 +104,7 @@ export function mapDarazProducts(payload, { storeId, userId, source = DATA_SOURC
       userId,
       darazItemId: String(item.item_id ?? primarySku.SkuId ?? ''),
       sku: String(primarySku.SellerSku || item.item_id || 'UNKNOWN-SKU'),
-      title: attrs.name || item.title || 'Untitled Daraz Product',
+      title: pickEnglishProductTitle(item, attrs, primarySku),
       category: attrs.brand || item.primary_category || null,
       price: toNullableNumber(primarySku.special_price ?? primarySku.price),
       costPrice: null,
