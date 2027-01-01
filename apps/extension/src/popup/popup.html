@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>BusinessLens</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">
+          <img src="../../icons/icon48.png" alt="BusinessLens" class="logo-img" />
+          <div>
+            <div class="title">BusinessLens</div>
+            <div class="subtitle">Daraz.pk Competitor Intel</div>
+          </div>
+        </div>
+        <button id="optionsBtn" class="icon-btn" title="Extension Settings">⚙</button>
+      </header>
+      <div id="authBanner" class="banner banner-warn hidden">
+        <span>Not connected to BusinessLens backend.</span>
+        <button id="loginLinkBtn" class="link-btn">Sign in</button>
+      </div>
+      <main id="content"><div class="empty">Checking current tab...</div></main>
+      <footer class="footer">
+        <button id="syncBtn" class="btn btn-primary" disabled>Sync Observation</button>
+        <button id="sidePanelBtn" class="btn btn-secondary">Side Panel</button>
+      </footer>
+      <p class="disclaimer">Public competitor data only. Estimates are not actual seller earnings or profit.</p>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

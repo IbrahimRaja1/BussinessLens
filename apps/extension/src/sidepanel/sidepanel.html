@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>BusinessLens Side Panel</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="sp-header">
+      <div class="sp-brand">
+        <img src="../../icons/icon48.png" alt="BusinessLens" class="sp-logo" />
+        <div><h1>BusinessLens Intel</h1><p>Historical Daraz.pk Observations</p></div>
+      </div>
+      <div class="header-actions">
+        <button id="syncBtn" class="btn-sm btn-sync" disabled>Sync</button>
+        <button id="refreshBtn" class="btn-sm btn-ghost">Refresh</button>
+      </div>
+    </header>
+    <div id="spStatus" class="sp-status hidden"></div>
+    <div id="spBody" class="sp-body"><div class="card">Loading active Daraz page...</div></div>
+    <p class="sp-disclaimer">All competitor sales and gross revenue figures are estimates from public observations — not actual seller earnings or profit.</p>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

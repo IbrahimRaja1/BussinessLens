@@ -1,0 +1,25 @@
+{
+  "name": "businesslens",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Daraz Pakistan Seller Analytics & Competitor Intelligence Platform (MERN + Chrome Extension MV3)",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "npm run dev --workspace=@businesslens/api",
+    "dev:web": "npm run dev --workspace=@businesslens/web",
+    "build": "npm run build --workspace=@businesslens/web",
+    "start": "npm run start --workspace=@businesslens/api",
+    "seed": "npm run seed --workspace=@businesslens/api",
+    "test": "npm run test --workspace=@businesslens/api",
+    "icons": "node scripts/generate-extension-icons.mjs"
+  }
+}

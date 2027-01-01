@@ -1,0 +1,377 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  CONNECTION_STATUS,
+  DATA_SOURCES,
+  PLATFORM,
+  STORE_MODE,
+  SYNC_STATUS,
+} from '@businesslens/shared';
+import { env } from '../../core/env.js';
+import { encryptSecret, decryptSecret, generateRandomState } from '../../core/crypto.js';
+import { badRequest, notFound } from '../../core/errors.js';
+import { asyncHandler } from '../../core/middleware/asyncHandler.js';
+import { requireAuth } from '../../core/middleware/auth.js';
+import { validate } from '../../core/middleware/validate.js';
+import { getDb, COLLECTIONS } from '../../db/index.js';
+import {
+  buildDarazAuthorizeUrl,
+  exchangeDarazAuthCode,
+  fetchDarazOrders,
+  fetchDarazProducts,
+  fetchDarazSellerInfo,
+  refreshDarazAccessToken,
+} from '../../integrations/daraz/daraz.auth.js';
+import { mapDarazOrders, mapDarazProducts } from '../../integrations/daraz/daraz.mapper.js';
+import {
+  buildSandboxStoreCatalog,
+  createSandboxTokens,
+} from '../../integrations/daraz/daraz.sandbox.js';
+
+const connectSandboxSchema = z.object({
+  storeName: z.string().trim().min(2).max(80).optional().default('My Daraz Store (Sandbox)'),
+  sellerId: z.string().trim().min(2).max(40).optional(),
+});
+
+function sanitizeStore(store) {
+  return {
+    id: store._id,
+    platform: store.platform,
+    storeName: store.storeName,
+    sellerId: store.sellerId,
+    connectionStatus: store.connectionStatus,
+    mode: store.mode,
+    lastSyncedAt: store.lastSyncedAt,
+    createdAt: store.createdAt,
+    updatedAt: store.updatedAt,
+  };
+}
+
+async function logSync({ userId, source, status, message, metadata = null }) {
+  const db = getDb();
+  await db.insertOne(COLLECTIONS.SYNC_LOGS, {
+    userId,
+    source,
+    status,
+    message,
+    metadata,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+async function saveEncryptedTokens({ storeId, tokenPayload }) {
+  const db = getDb();
+  const now = Date.now();
+  const accessExpiry = tokenPayload.expires_in
+    ? new Date(now + Number(tokenPayload.expires_in) * 1000).toISOString()
+    : null;
+  const refreshExpiry = tokenPayload.refresh_expires_in
+    ? new Date(now + Number(tokenPayload.refresh_expires_in) * 1000).toISOString()
+    : null;
+
+  await db.upsertOne(
+    COLLECTIONS.PLATFORM_TOKENS,
+    { storeId },
+    {
+      encryptedAccessToken: encryptSecret(tokenPayload.access_token),
+      encryptedRefreshToken: encryptSecret(tokenPayload.refresh_token),
+      accessTokenExpiry: accessExpiry,
+      refreshTokenExpiry: refreshExpiry,
+    },
+  );
+}
+
+async function ensureFreshAccessToken(store) {
+  const db = getDb();
+  const tokenDoc = await db.findOne(COLLECTIONS.PLATFORM_TOKENS, { storeId: store._id });
+  if (!tokenDoc || !tokenDoc.encryptedAccessToken) {
+    throw badRequest('Store OAuth tokens are missing. Please reconnect your Daraz store.');
+  }
+
+  const expiryMs = tokenDoc.accessTokenExpiry ? Date.parse(tokenDoc.accessTokenExpiry) : Infinity;
+  const needsRefresh = expiryMs - Date.now() < 5 * 60_000;
+
+  if (needsRefresh && tokenDoc.encryptedRefreshToken && store.mode === STORE_MODE.LIVE_OAUTH) {
+    const refreshToken = decryptSecret(tokenDoc.encryptedRefreshToken);
+    const refreshed = await refreshDarazAccessToken(refreshToken);
+    await saveEncryptedTokens({ storeId: store._id, tokenPayload: refreshed });
+    return refreshed.access_token;
+  }
+
+  return decryptSecret(tokenDoc.encryptedAccessToken);
+}
+
+export async function syncStoreData(store) {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+
+  if (store.mode === STORE_MODE.SANDBOX_DEMO) {
+    const { products, orders } = buildSandboxStoreCatalog({
+      storeId: store._id,
+      userId: store.userId,
+    });
+
+    for (const prod of products) {
+      await db.upsertOne(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id, sku: prod.sku }, prod);
+    }
+    for (const ord of orders) {
+      await db.upsertOne(
+        COLLECTIONS.STORE_ORDERS,
+        { storeId: store._id, darazOrderId: ord.darazOrderId },
+        ord,
+      );
+    }
+
+    const updated = await db.updateById(COLLECTIONS.STORES, store._id, {
+      connectionStatus: CONNECTION_STATUS.CONNECTED,
+      lastSyncedAt: nowIso,
+    });
+    await logSync({
+      userId: store.userId,
+      source: DATA_SOURCES.DARAZ_SANDBOX,
+      status: SYNC_STATUS.SUCCESS,
+      message: `Synced ${products.length} products and ${orders.length} orders from Daraz Sandbox.`,
+      metadata: { storeId: store._id, products: products.length, orders: orders.length },
+    });
+    return { store: updated, productsSynced: products.length, ordersSynced: orders.length };
+  }
+
+  const accessToken = await ensureFreshAccessToken(store);
+  const [productsPayload, ordersPayload] = await Promise.all([
+    fetchDarazProducts(accessToken),
+    fetchDarazOrders(accessToken),
+  ]);
+
+  const products = mapDarazProducts(productsPayload, {
+    storeId: store._id,
+    userId: store.userId,
+    source: DATA_SOURCES.DARAZ_OPEN_API,
+  });
+  const orders = mapDarazOrders(ordersPayload, {
+    storeId: store._id,
+    userId: store.userId,
+    source: DATA_SOURCES.DARAZ_OPEN_API,
+  });
+
+  for (const prod of products) {
+    await db.upsertOne(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id, sku: prod.sku }, prod);
+  }
+  for (const ord of orders) {
+    await db.upsertOne(
+      COLLECTIONS.STORE_ORDERS,
+      { storeId: store._id, darazOrderId: ord.darazOrderId },
+      ord,
+    );
+  }
+
+  const updated = await db.updateById(COLLECTIONS.STORES, store._id, {
+    connectionStatus: CONNECTION_STATUS.CONNECTED,
+    lastSyncedAt: nowIso,
+  });
+  await logSync({
+    userId: store.userId,
+    source: DATA_SOURCES.DARAZ_OPEN_API,
+    status: SYNC_STATUS.SUCCESS,
+    message: `Synced ${products.length} products and ${orders.length} orders via Daraz Open API.`,
+    metadata: { storeId: store._id, products: products.length, orders: orders.length },
+  });
+  return { store: updated, productsSynced: products.length, ordersSynced: orders.length };
+}
+
+export const storesRouter = Router();
+
+storesRouter.get(
+  '/',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const stores = await db.find(COLLECTIONS.STORES, { userId: req.user.id });
+    res.json({
+      success: true,
+      data: {
+        stores: stores.map(sanitizeStore),
+        liveOAuthConfigured: env.HAS_LIVE_DARAZ_CREDENTIALS,
+      },
+    });
+  }),
+);
+
+storesRouter.get(
+  '/daraz/authorize',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (!env.HAS_LIVE_DARAZ_CREDENTIALS) {
+      return res.json({
+        success: true,
+        data: {
+          mode: STORE_MODE.SANDBOX_DEMO,
+          authorizeUrl: null,
+          message:
+            'Live DARAZ_APP_KEY / DARAZ_APP_SECRET are not set in .env. Use the Sandbox Demo connection button to test the complete analytics workflow locally.',
+        },
+      });
+    }
+
+    const db = getDb();
+    const state = generateRandomState();
+    await db.insertOne(COLLECTIONS.OAUTH_STATES, {
+      state,
+      userId: req.user.id,
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    });
+
+    res.json({
+      success: true,
+      data: {
+        mode: STORE_MODE.LIVE_OAUTH,
+        authorizeUrl: buildDarazAuthorizeUrl({ state }),
+      },
+    });
+  }),
+);
+
+storesRouter.get(
+  '/daraz/callback',
+  asyncHandler(async (req, res) => {
+    const { code, state } = req.query;
+    if (!code || !state) {
+      return res.redirect(`${env.CLIENT_ORIGIN}/settings?daraz=error&reason=missing_params`);
+    }
+
+    const db = getDb();
+    const savedState = await db.findOne(COLLECTIONS.OAUTH_STATES, { state: String(state) });
+    if (!savedState || Date.parse(savedState.expiresAt) < Date.now()) {
+      return res.redirect(`${env.CLIENT_ORIGIN}/settings?daraz=error&reason=invalid_state`);
+    }
+    await db.deleteById(COLLECTIONS.OAUTH_STATES, savedState._id);
+
+    try {
+      const tokenPayload = await exchangeDarazAuthCode(String(code));
+      const sellerRes = await fetchDarazSellerInfo(tokenPayload.access_token).catch(() => null);
+      const sellerData = sellerRes?.data || {};
+      const sellerId = String(sellerData.seller_id || tokenPayload.account_id || `PK-${Date.now()}`);
+      const storeName = sellerData.name || tokenPayload.account || 'Connected Daraz Store';
+
+      const { doc: store } = await db.upsertOne(
+        COLLECTIONS.STORES,
+        { userId: savedState.userId, platform: PLATFORM.DARAZ, sellerId },
+        {
+          storeName,
+          connectionStatus: CONNECTION_STATUS.CONNECTED,
+          mode: STORE_MODE.LIVE_OAUTH,
+          lastSyncedAt: null,
+        },
+      );
+
+      await saveEncryptedTokens({ storeId: store._id, tokenPayload });
+      await syncStoreData(store).catch(async (syncErr) => {
+        await logSync({
+          userId: savedState.userId,
+          source: DATA_SOURCES.DARAZ_OPEN_API,
+          status: SYNC_STATUS.PARTIAL,
+          message: `Store connected, initial sync failed: ${syncErr.message}`,
+        });
+      });
+
+      return res.redirect(`${env.CLIENT_ORIGIN}/settings?daraz=connected`);
+    } catch (err) {
+      await logSync({
+        userId: savedState.userId,
+        source: DATA_SOURCES.DARAZ_OPEN_API,
+        status: SYNC_STATUS.FAILED,
+        message: `OAuth callback failed: ${err.message}`,
+      });
+      return res.redirect(`${env.CLIENT_ORIGIN}/settings?daraz=error&reason=token_exchange`);
+    }
+  }),
+);
+
+storesRouter.post(
+  '/daraz/connect-sandbox',
+  requireAuth,
+  validate(connectSandboxSchema),
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const sellerId = req.body.sellerId || `PK-SBX-${req.user.id.slice(-6).toUpperCase()}`;
+    const tokenPayload = createSandboxTokens(sellerId.toLowerCase());
+
+    const { doc: store } = await db.upsertOne(
+      COLLECTIONS.STORES,
+      { userId: req.user.id, platform: PLATFORM.DARAZ },
+      {
+        storeName: req.body.storeName,
+        sellerId,
+        connectionStatus: CONNECTION_STATUS.CONNECTED,
+        mode: STORE_MODE.SANDBOX_DEMO,
+      },
+    );
+
+    await saveEncryptedTokens({ storeId: store._id, tokenPayload });
+    const syncResult = await syncStoreData(store);
+
+    res.status(201).json({
+      success: true,
+      data: {
+        store: sanitizeStore(syncResult.store),
+        productsSynced: syncResult.productsSynced,
+        ordersSynced: syncResult.ordersSynced,
+        notice:
+          'Connected in Sandbox Demo mode. Supply DARAZ_APP_KEY and DARAZ_APP_SECRET to switch to live Daraz OAuth.',
+      },
+    });
+  }),
+);
+
+storesRouter.post(
+  '/:storeId/sync',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const store = await db.findById(COLLECTIONS.STORES, req.params.storeId);
+    if (!store || store.userId !== req.user.id) throw notFound('Store not found.');
+    const result = await syncStoreData(store);
+    res.json({
+      success: true,
+      data: {
+        store: sanitizeStore(result.store),
+        productsSynced: result.productsSynced,
+        ordersSynced: result.ordersSynced,
+      },
+    });
+  }),
+);
+
+storesRouter.delete(
+  '/:storeId',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const store = await db.findById(COLLECTIONS.STORES, req.params.storeId);
+    if (!store || store.userId !== req.user.id) throw notFound('Store not found.');
+    await db.deleteMany(COLLECTIONS.PLATFORM_TOKENS, { storeId: store._id });
+    await db.updateById(COLLECTIONS.STORES, store._id, {
+      connectionStatus: CONNECTION_STATUS.DISCONNECTED,
+    });
+    await logSync({
+      userId: req.user.id,
+      source: store.mode === STORE_MODE.LIVE_OAUTH ? DATA_SOURCES.DARAZ_OPEN_API : DATA_SOURCES.DARAZ_SANDBOX,
+      status: SYNC_STATUS.SUCCESS,
+      message: `Disconnected store "${store.storeName}" and revoked stored OAuth tokens.`,
+    });
+    res.json({ success: true, data: { disconnected: true } });
+  }),
+);
+
+storesRouter.get(
+  '/sync-logs',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const db = getDb();
+    const logs = await db.find(
+      COLLECTIONS.SYNC_LOGS,
+      { userId: req.user.id },
+      { sort: { timestamp: -1 }, limit: 40 },
+    );
+    res.json({ success: true, data: { logs } });
+  }),
+);

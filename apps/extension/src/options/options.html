@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>BusinessLens Extension Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">
+        <img src="../../icons/icon128.png" alt="BusinessLens" style="width:42px;height:42px;border-radius:10px;object-fit:cover" />
+        <h1 style="margin:0">BusinessLens Extension Settings</h1>
+      </div>
+      <p class="subtitle">Connect this Chrome extension to your BusinessLens API account.</p>
+      <section class="card">
+        <h2>Backend Connection</h2>
+        <label>API Base URL</label>
+        <input id="apiBase" type="url" placeholder="http://localhost:5000/api/v1" />
+        <label class="checkbox"><input id="autoSync" type="checkbox" /> Automatically sync public Daraz.pk product observations when browsing</label>
+        <div class="actions">
+          <button id="saveBtn" class="btn btn-primary">Save Settings</button>
+          <button id="checkBtn" class="btn btn-secondary">Test Connection</button>
+        </div>
+        <div id="connStatus" class="status"></div>
+      </section>
+      <section class="card">
+        <h2>BusinessLens Account</h2>
+        <div id="loggedOutView">
+          <label>Email</label>
+          <input id="email" type="email" placeholder="seller@businesslens.pk" />
+          <label>Password</label>
+          <input id="password" type="password" placeholder="Password123!" />
+          <div class="actions">
+            <button id="loginBtn" class="btn btn-primary">Sign In</button>
+            <button id="fillDemoBtn" class="btn btn-secondary" type="button">Fill Demo</button>
+          </div>
+        </div>
+        <div id="loggedInView" style="display:none">
+          <p id="userInfo" style="margin:0 0 10px;font-size:13px"></p>
+          <button id="logoutBtn" class="btn btn-secondary">Sign Out</button>
+        </div>
+        <div id="authStatus" class="status"></div>
+      </section>
+    </div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

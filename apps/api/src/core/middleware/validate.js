@@ -1,0 +1,17 @@
+import { badRequest } from '../errors.js';
+
+export function validate(schema, source = 'body') {
+  return (req, _res, next) => {
+    const result = schema.safeParse(req[source]);
+    if (!result.success) {
+      const details = result.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      }));
+      console.warn('[VALIDATION_ERROR]', req.method, req.originalUrl, details);
+      return next(badRequest('Validation failed.', details, 'VALIDATION_ERROR'));
+    }
+    req[source] = result.data;
+    return next();
+  };
+}
