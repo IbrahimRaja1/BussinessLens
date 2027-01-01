@@ -10,6 +10,7 @@ function dayKey(iso) {
 function getDateRangeDays(range) {
   if (range === '7d') return 7;
   if (range === '90d') return 90;
+  if (range === '180d' || range === 'all') return 180;
   return 30;
 }
 

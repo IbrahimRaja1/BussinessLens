@@ -17,8 +17,8 @@ import { getDb, COLLECTIONS } from '../../db/index.js';
 import {
   buildDarazAuthorizeUrl,
   exchangeDarazAuthCode,
-  fetchDarazOrders,
-  fetchDarazProducts,
+  fetchAllDarazOrders,
+  fetchAllDarazProducts,
   fetchDarazSellerInfo,
   refreshDarazAccessToken,
 } from '../../integrations/daraz/daraz.auth.js';
@@ -138,8 +138,8 @@ export async function syncStoreData(store) {
 
   const accessToken = await ensureFreshAccessToken(store);
   const [productsPayload, ordersPayload] = await Promise.all([
-    fetchDarazProducts(accessToken),
-    fetchDarazOrders(accessToken),
+    fetchAllDarazProducts(accessToken),
+    fetchAllDarazOrders(accessToken, { days: 180, maxOrders: 500 }),
   ]);
 
   const products = mapDarazProducts(productsPayload, {
@@ -152,6 +152,14 @@ export async function syncStoreData(store) {
     userId: store.userId,
     source: DATA_SOURCES.DARAZ_OPEN_API,
   });
+
+  const statusSummary = {};
+  for (const ord of orders) {
+    statusSummary[ord.status] = (statusSummary[ord.status] || 0) + 1;
+  }
+  const summaryText = Object.entries(statusSummary)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(', ');
 
   for (const prod of products) {
     await db.upsertOne(COLLECTIONS.STORE_PRODUCTS, { storeId: store._id, sku: prod.sku }, prod);
@@ -172,7 +180,7 @@ export async function syncStoreData(store) {
     userId: store.userId,
     source: DATA_SOURCES.DARAZ_OPEN_API,
     status: SYNC_STATUS.SUCCESS,
-    message: `Synced ${products.length} products and ${orders.length} orders via Daraz Open API.`,
+    message: `Synced ${products.length} products and ${orders.length} orders (last 180d${summaryText ? ` — ${summaryText}` : ''}) via Daraz Open API.`,
     metadata: { storeId: store._id, products: products.length, orders: orders.length },
   });
   return { store: updated, productsSynced: products.length, ordersSynced: orders.length };

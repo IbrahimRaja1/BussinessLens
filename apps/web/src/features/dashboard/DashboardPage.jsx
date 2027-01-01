@@ -87,7 +87,7 @@ export function DashboardPage() {
 
         <div className="flex items-center gap-2">
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-            {['7d', '30d', '90d'].map((opt) => (
+            {['7d', '30d', '90d', '180d'].map((opt) => (
               <button key={opt} onClick={() => setRange(opt)} className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${range === opt ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
                 {opt.toUpperCase()}
               </button>

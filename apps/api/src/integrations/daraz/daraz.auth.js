@@ -42,16 +42,41 @@ export async function fetchDarazProducts(accessToken, { offset = 0, limit = 50 }
   });
 }
 
-export async function fetchDarazOrders(accessToken, { createdAfter, offset = 0, limit = 50 } = {}) {
+export async function fetchAllDarazProducts(accessToken, { maxProducts = 200 } = {}) {
+  const pageSize = 50;
+  const all = [];
+  for (let offset = 0; offset < maxProducts; offset += pageSize) {
+    const res = await fetchDarazProducts(accessToken, { offset, limit: pageSize });
+    const batch = res?.data?.products || [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return { data: { products: all } };
+}
+
+export async function fetchDarazOrders(accessToken, { createdAfter, offset = 0, limit = 100 } = {}) {
   return callDarazApi({
     apiPath: '/orders/get',
     accessToken,
     params: {
-      created_after: createdAfter || new Date(Date.now() - 30 * 86400_000).toISOString(),
+      created_after: createdAfter || new Date(Date.now() - 180 * 86400_000).toISOString(),
       offset,
       limit,
       sort_by: 'created_at',
       sort_direction: 'DESC',
     },
   });
+}
+
+export async function fetchAllDarazOrders(accessToken, { days = 180, maxOrders = 500 } = {}) {
+  const createdAfter = new Date(Date.now() - days * 86400_000).toISOString();
+  const pageSize = 100;
+  const all = [];
+  for (let offset = 0; offset < maxOrders; offset += pageSize) {
+    const res = await fetchDarazOrders(accessToken, { createdAfter, offset, limit: pageSize });
+    const batch = res?.data?.orders || [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return { data: { orders: all } };
 }
